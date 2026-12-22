@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Signing you in</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;background:#fff;color:#0b4f9c;text-align:center;padding:20vh 1rem}</style>
+</head><body>
+<h1>NAMSA PU Clinical Committee</h1>
+<p id="step" role="status">Signing you in…</p>
+<script>window.NAMSA_MANUAL=true</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="../namsa-sso.js"></script>
+<script>
+(async()=>{
+  const step=t=>document.getElementById('step').textContent=t;
+  try{
+    if(typeof NamsaSSO==='undefined'){step('The sign-in file did not load. Please open this committee again from the NAMSA-PU portal.');return}
+    NamsaSSO.init();
+    await NamsaSSO.handleCallback(step);
+    location.replace(NamsaSSO.homeUrl());
+  }catch(e){NamsaSSO.showBlock(e.message)}
+})();
+</script>
+</body></html>
