@@ -109,6 +109,8 @@ header{position:relative;isolation:isolate}
 <form id="login"><label>Email<input type="email" name="email" required></label><label>Password<input type="password" name="password" required></label><button>Sign in</button></form>
 <div id="admin" hidden>
 <button id="out">Sign out</button>
+<h3>Add an admin</h3>
+<form id="adminForm"><label>Their email<input type="email" name="email" required autocomplete="off"></label><label>Password (10 or more characters)<input type="password" name="password" required minlength="10" autocomplete="new-password"></label><button>Add an admin</button></form>
 <h3>Set bus time</h3>
 <form id="slotForm">
 <label>Date<input type="date" name="clinical_date" required></label>
@@ -237,6 +239,8 @@ $('eSend').onclick=async()=>{if(!lead.size)return say('Tick 1 or 2 leaders first
  say(m.error?'Emails were not sent.':'Emails sent: '+m.data.sent+', failed: '+m.data.failed+'.')};
 $('back').onclick=()=>{location.hash='';location.reload()};
 if(location.hash==='#admin'){$('intro').remove();$('adm').hidden=false}
+on('adminForm',async f=>{const m=await db.functions.invoke('admin-tools',{body:f});
+ return m.error?{error:{message:'Admin not added. Check that admin-tools is deployed.'}}:m.data.error?{error:{message:m.data.error}}:{}},'Admin added.');
 $('day').onchange=load;
 if(location.hash!=='#admin')$('dot').onclick=()=>{location.hash='admin';location.reload()};
 if(db){$('out').onclick=()=>db.auth.signOut();
