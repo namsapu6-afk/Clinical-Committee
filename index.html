@@ -177,6 +177,9 @@ function table(p,head,rows,remove){if(!rows.length)return el(p,'p','Nothing here
   if(remove)el(el(tr,'td'),'button','Delete','del').onclick=async()=>{if(!confirm('Delete this?'))return;const {error}=await remove(row);say(error?error.message:'Deleted.');show(page)}})}
 const get=async q=>{const {data,error}=await q;if(error)say(error.message);return data||[]};
 const del=name=>r=>db.from(name).delete().eq('id',r.id);
+const delReport=async r=>{if(r.file_path){const s=await db.storage.from('reports').remove([r.file_path]);if(s.error)return s}return db.from('reports').delete().eq('id',r.id)};
+function delAll(p,label,rows,remove){if(rows.length)el(p,'button','Delete all '+rows.length+' '+label+' permanently','del').onclick=async()=>{if(!confirm('This cannot be undone. Delete '+rows.length+' '+label+'?'))return;
+ for(const r of rows){const {error}=await remove(r);if(error)return say(error.message)}say('Deleted permanently.');show(page)}}
 function downloads(p,name,head,rows){const b=el(p,'div');el(b,'button','Download Excel').onclick=()=>{const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([head,...rows]),name);XLSX.writeFile(w,name+'.xlsx')};
  el(b,'button','Download Word').onclick=()=>{const t=document.createElement('table');t.border=1;[head,...rows].forEach(r=>{const tr=el(t,'tr');r.forEach(v=>el(tr,'td',v??''))});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['<meta charset="utf-8">'+t.outerHTML],{type:'application/msword'}));a.download=name+'.doc';a.click()};
  el(b,'button','Print').onclick=()=>print()}
@@ -192,11 +195,11 @@ const PAGES={
  async 'External clinicals'(){const rows=await get(db.from('external').select().order('region').order('district').order('hospital').limit(1000)),c=card(),key=r=>[r.region,r.district,r.hospital].join(' / ');
   const h=field(c,'Hospital group','g','text','',[['','All hospitals'],...[...new Set(rows.map(key))].map(x=>[x,x])]),out=el(c,'div');
   h.onchange=()=>{out.textContent='';const list=rows.filter(r=>!h.value||key(r)===h.value),head=['Region','District','Hospital','Type','Name','Email','Phone'],data=list.map(r=>[r.region,r.district,r.hospital,r.type,r.name,r.email,r.phone]),ticks=[];
-   downloads(out,'external-clinicals',head,data);table(out,[...(h.value?['Leader']:[]),...head],list.map((r,i)=>{if(!h.value)return [data[i],r];const b=document.createElement('input');b.type='checkbox';ticks.push([b,r.id]);return [[b,...data[i]],r]}),del('external'));
+   downloads(out,'external-clinicals',head,data);delAll(out,'external forms',list,del('external'));table(out,[...(h.value?['Leader']:[]),...head],list.map((r,i)=>{if(!h.value)return [data[i],r];const b=document.createElement('input');b.type='checkbox';ticks.push([b,r.id]);return [[b,...data[i]],r]}),del('external'));
    if(h.value)el(out,'button','Email leader contacts').onclick=async()=>{const ids=ticks.filter(t=>t[0].checked).map(t=>t[1]);if(ids.length<1||ids.length>2)return say('Tick 1 or 2 leaders.');const m=await db.functions.invoke('send-reminders',{body:{type:'leaders',ids}});say(await why(m))}};h.onchange()},
  async Notices(){form('Post a notice or fee reminder',[['Message','message'],['Due date','due','date']],'Post',f=>db.from('notices').insert(f));
   table(card('Posted notices'),['Message','Due'],(await get(db.from('notices').select().order('due'))).map(r=>[[r.message,r.due],r]),del('notices'))},
- async Reports(){const rows=await get(db.from('reports').select().order('id',{ascending:false}).limit(200));table(card('Reported issues'),['Name','What happened','File'],rows.map(r=>{let b='';if(r.file_path){b=document.createElement('button');b.textContent='Open';b.onclick=async()=>{const {data}=await db.storage.from('reports').createSignedUrl(r.file_path,60);if(data)location.href=data.signedUrl}}return [[r.name,r.details,b],r]}),del('reports'))},
+ async Reports(){const rows=await get(db.from('reports').select().order('id',{ascending:false}).limit(200));const k=card('Reported issues');delAll(k,'reports',rows,delReport);table(k,['Name','What happened','File'],rows.map(r=>{let b='';if(r.file_path){b=document.createElement('button');b.textContent='Open';b.onclick=async()=>{const {data}=await db.storage.from('reports').createSignedUrl(r.file_path,60);if(data)location.href=data.signedUrl}}return [[r.name,r.details,b],r]}),delReport)},
  async 'Website settings'(){const [s]=await get(db.from('settings').select());if(!s)return;const yn=[['true','Open'],['false','Closed']];
   form('Control the website',[['Committee name','title','text',s.title],['Welcome message','welcome','area',s.welcome],['Text under the name','tagline','text',s.tagline],['Shift registration','registration_on','text',String(s.registration_on),yn],['External clinicals form','external_on','text',String(s.external_on),yn],['Opens','opens','time',s.opens.slice(0,5)],['Closes','closes','time',s.closes.slice(0,5)]],'Save changes',f=>db.from('settings').update(f).eq('id',1))},
  async Admins(){form('Add an admin',[['Email','email','email'],['Password (10+ characters)','password','password']],'Add admin',f=>admins(f));
@@ -216,8 +219,8 @@ Object.assign(PAGES,{
    const head=['Hospital','Index number','Name','Class','Semester','Date'],data=s=>rows.filter(r=>r.shift===s).map(r=>[r.site,r.student_id,r.name,r.class,r.semester,r.clinical_date]),d=el(out,'div','','card');
    el(d,'button','Download Excel').onclick=()=>{const w=XLSX.utils.book_new();SHIFTS.forEach(s=>XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([head,...data(s)]),s));XLSX.writeFile(w,'shifts-'+a.value+'-to-'+b.value+'.xlsx')};
    el(d,'button','Download Word').onclick=()=>{const l=document.createElement('a');l.href=URL.createObjectURL(new Blob(['<meta charset="utf-8"><style>td,th{border:1px solid #000}</style>'+[...out.querySelectorAll('.sheet')].map(x=>x.innerHTML).join('')],{type:'application/msword'}));l.download='shifts-'+a.value+'.doc';l.click()};
-   el(d,'button','Print').onclick=()=>print();
-   SHIFTS.forEach(s=>{const k=el(out,'div','','card sheet');el(k,'h3',s+' shift');table(k,head,data(s).map(x=>[x]))})};a.onchange=b.onchange=draw;await draw()},
+   el(d,'button','Print').onclick=()=>print();delAll(d,'shift records',rows,del('shifts'));
+   SHIFTS.forEach(s=>{const k=el(out,'div','','card sheet');el(k,'h3',s+' shift');const list=rows.filter(r=>r.shift===s);table(k,head,data(s).map((x,i)=>[x,list[i]]),del('shifts'))})};a.onchange=b.onchange=draw;await draw()},
  async Buses(){const c=card('1. Choose date, then hospital'),bar=el(c,'div','','bar'),d=field(bar,'Date','d','date',busDate),h=field(bar,'Hospital','h','text','',[['','Choose hospital']]),out=el($('view'),'div'),saved=el($('view'),'div');
   let sh=[],sl=[];
   const list=()=>{saved.textContent='';const k=el(saved,'div','','card');el(k,'h3','Saved buses for this date');
