@@ -212,6 +212,12 @@ const TIMES=['04:00','04:30','05:00','05:30','06:00','06:30','07:00','08:00'],NO
 Object.assign(PAGES,{
  async Overview(){const [sh,no,re]=await Promise.all([get(db.from('shifts').select().gte('clinical_date',today).limit(1000)),get(db.from('notices').select().gte('due',today)),get(db.from('reports').select().order('id',{ascending:false}).limit(20))]);
   const s=el($('view'),'div','','stats');[['Unique students',new Set(sh.map(r=>r.student_id)).size],['Shifts',sh.length],['Active notices',no.length],['Recent reports',re.length]].forEach(([t,n])=>el(el(s,'div',t),'strong',n));
+  const danger=card('Empty the website');el(danger,'p','Permanently deletes all shifts, buses, external forms, notices and reports. Admin logins and website settings stay.');
+  el(danger,'button','Delete everything','del').onclick=async()=>{if(prompt('This cannot be undone. Type DELETE to continue.')!=='DELETE')return say('Nothing was deleted.');
+   for(;;){const {data,error}=await db.from('reports').select('file_path').not('file_path','is',null).limit(100);if(error)return say(error.message);if(!data.length)break;
+    const paths=data.map(r=>r.file_path),x=await db.storage.from('reports').remove(paths);if(x.error||!x.data.length)return say('Report files could not be deleted. Run namsa-update-11.sql.');const y=await db.from('reports').delete().in('file_path',paths);if(y.error)return say(y.error.message)}
+   for(const [n,col,min] of [['shifts','id',0],['slots','clinical_date','2000-01-01'],['external','id',0],['notices','id',0],['reports','id',0]]){const {error}=await db.from(n).delete().gte(col,min);if(error)return say(n+': '+error.message)}
+   say('The website is now empty.');show(page)};
   table(card('Students and their shifts'),['Index number','Name','Days','Dates and shifts'],studentRows(sh));
   table(card('Active notices'),['Message','Due'],no.map(r=>[[r.message,r.due]]));table(card('Issue reports'),['Name','What happened'],re.map(r=>[[r.name,r.details]]))},
  async 'Shift records'(){const c=card('Choose the dates to download'),bar=el(c,'div','','bar'),a=field(bar,'From','a','date',today),b=field(bar,'To','b','date',today),out=el($('view'),'div');
