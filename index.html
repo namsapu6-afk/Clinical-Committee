@@ -153,6 +153,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:.45rem;border-bottom:1px
 .preview{background:linear-gradient(135deg,#0b4f9c,#138a52);color:#fff;text-align:center;border-radius:12px;padding:1rem}.card>label{margin-bottom:.7rem}textarea{min-height:5rem}
 .switch{display:flex;align-items:center;gap:.7rem}.switch input{appearance:none;width:3rem;height:1.6rem;border-radius:1rem;padding:0;background:#aab;cursor:pointer}.switch input:checked{background:#138a52}.switch input:before{content:"";display:block;width:1.2rem;height:1.2rem;margin:.1rem;border-radius:50%;background:#fff}.switch input:checked:before{margin-left:1.5rem}
 button.save{width:100%;padding:.9rem;background:#138a52}td button{margin-right:.3rem}
+.boxes{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.8rem}.boxes .bar{display:block}.boxes label{margin-bottom:.5rem}.count{font-size:2.4rem;color:#138a52}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"><\/script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script></head><body>
@@ -161,7 +162,10 @@ button.save{width:100%;padding:.9rem;background:#138a52}td button{margin-right:.
 <script>
 const db=supabase.createClient('https://lzpbatfelneypyokqpfz.supabase.co','sb_publishable_GNfnA1Dftuds4KwVUDgw8A_luIJJArc',{auth:{storageKey:'namsa-admin'}});
 const $=id=>document.getElementById(id),today=new Date().toISOString().slice(0,10);
-const say=t=>{$('msg').textContent=t;setTimeout(()=>$('msg').textContent='',5000)};
+const say=t=>{$('msg').textContent=t;setTimeout(()=>$('msg').textContent='',15000)};
+const why=async m=>{if(!m.error){const d=m.data;return 'Sent: '+d.sent+', failed: '+d.failed+(d.reason?'. '+d.reason:'')+(d.sent+d.failed?'':'. No students with an email were found.')}
+ const r=m.error.context;if(!r||!r.status)return 'Cannot reach the email function. Check that it is deployed with this exact name.';
+ let t='';try{t=(await r.text()).slice(0,200)}catch(e){}return 'Email error '+r.status+': '+t};
 function el(p,tag,text='',cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;p.append(e);return e}
 const card=(title)=>{const c=el($('view'),'div','','card');if(title)el(c,'h3',title);return c};
 function field(p,label,name,type='text',value='',opts){const l=el(p,'label',label),i=el(l,opts?'select':type==='area'?'textarea':'input');if(opts)opts.forEach(([v,t])=>el(i,'option',t).value=v);else if(type!=='area')i.type=type;i.name=name;i.value=value;return i}
@@ -188,7 +192,7 @@ const PAGES={
   const h=field(c,'Hospital group','g','text','',[['','All hospitals'],...[...new Set(rows.map(key))].map(x=>[x,x])]),out=el(c,'div');
   h.onchange=()=>{out.textContent='';const list=rows.filter(r=>!h.value||key(r)===h.value),head=['Region','District','Hospital','Type','Name','Email','Phone'],data=list.map(r=>[r.region,r.district,r.hospital,r.type,r.name,r.email,r.phone]),ticks=[];
    downloads(out,'external-clinicals',head,data);table(out,[...(h.value?['Leader']:[]),...head],list.map((r,i)=>{if(!h.value)return [data[i],r];const b=document.createElement('input');b.type='checkbox';ticks.push([b,r.id]);return [[b,...data[i]],r]}),del('external'));
-   if(h.value)el(out,'button','Email leader contacts').onclick=async()=>{const ids=ticks.filter(t=>t[0].checked).map(t=>t[1]);if(ids.length<1||ids.length>2)return say('Tick 1 or 2 leaders.');const m=await db.functions.invoke('send-reminders',{body:{type:'leaders',ids}});say(m.error?'Emails were not sent.':'Emails sent: '+m.data.sent)}};h.onchange()},
+   if(h.value)el(out,'button','Email leader contacts').onclick=async()=>{const ids=ticks.filter(t=>t[0].checked).map(t=>t[1]);if(ids.length<1||ids.length>2)return say('Tick 1 or 2 leaders.');const m=await db.functions.invoke('send-reminders',{body:{type:'leaders',ids}});say(await why(m))}};h.onchange()},
  async Notices(){form('Post a notice or fee reminder',[['Message','message'],['Due date','due','date']],'Post',f=>db.from('notices').insert(f));
   table(card('Posted notices'),['Message','Due'],(await get(db.from('notices').select().order('due'))).map(r=>[[r.message,r.due],r]),del('notices'))},
  async Reports(){const rows=await get(db.from('reports').select().order('id',{ascending:false}).limit(200));table(card('Reported issues'),['Name','What happened','File'],rows.map(r=>{let b='';if(r.file_path){b=document.createElement('button');b.textContent='Open';b.onclick=async()=>{const {data}=await db.storage.from('reports').createSignedUrl(r.file_path,60);if(data)location.href=data.signedUrl}}return [[r.name,r.details,b],r]}),del('reports'))},
@@ -216,15 +220,10 @@ Object.assign(PAGES,{
  async Buses(){const c=card('1. Choose date, then hospital'),bar=el(c,'div','','bar'),d=field(bar,'Date','d','date',busDate),h=field(bar,'Hospital','h','text','',[['','Choose hospital']]),out=el($('view'),'div'),saved=el($('view'),'div');
   let sh=[],sl=[];
   const list=()=>{saved.textContent='';const k=el(saved,'div','','card');el(k,'h3','Saved buses for this date');
-   table(k,['Hospital','Shift','Bus','Waiting at','Pick-up','Leaves','Return','Email'],sl.map(r=>{const b=document.createElement('button');b.textContent='Send email';b.onclick=async()=>{if(!confirm('Email the students for '+r.hospital+' '+r.shift+'?'))return;b.disabled=true;const m=await db.functions.invoke('send-reminders',{body:r});b.disabled=false;say(m.error?'Emails were not sent.':'Sent: '+m.data.sent+', failed: '+m.data.failed)};
+   table(k,['Hospital','Shift','Bus','Waiting at','Pick-up','Leaves','Return','Email'],sl.map(r=>{const b=document.createElement('button');b.textContent='Send email';b.onclick=async()=>{if(!confirm('Email the students for '+r.hospital+' '+r.shift+'?'))return;b.disabled=true;const m=await db.functions.invoke('send-reminders',{body:r});b.disabled=false;say(await why(m))};
     return [[r.hospital,r.shift,r.bus,r.location,r.pickup,r.depart,r.return_time,b],r]}),r=>db.from('slots').delete().match({clinical_date:r.clinical_date,shift:r.shift,hospital:r.hospital}))};
   const editor=()=>{out.textContent='';if(!h.value)return;const k=el(out,'div','','card');el(k,'h3','2. Set the buses for '+h.value);const f=el(k,'form');f.style.display='block';
-   const rows=SHIFTS.map(s=>{const old=sl.find(r=>r.hospital===h.value&&r.shift===s)||{},n=sh.filter(r=>r.site===h.value&&r.shift===s).length,box=el(f,'fieldset');el(box,'legend',s+' shift: '+n+' students');const g=el(box,'div','','bar'),cell=t=>el(g,'label',t),t=v=>(v||'').slice(0,5);
-    const bus=pick(cell('Type of bus'),'bus',['SRC bus','Pre-engineering bus','Civilian bus','Toyota Hiace','Ayalolo bus','TROTRO'],old.bus),loc=pick(cell('Waiting place'),'loc',['School entrance','Exit','Notice board','In front of Annan Hall'],old.location);
-    let pu;if(s==='Morning')pu=pick(cell('Pick-up time'),'pu',TIMES,t(old.pickup));else pu=field(g,'Pick-up time','pu','time',t(old.pickup));
-    let dp;if(s==='Morning')dp=pick(cell('Departure time'),'dp',TIMES,t(old.depart));else dp=field(g,'Departure time','dp','time',t(old.depart));
-    const rt=field(g,'Return from workplace','rt','time',t(old.return_time)),note=pick(cell('Note to students'),'note',NOTES,old.note);
-    return {s,bus,loc,pu,dp,rt,note}});
+   const rows=SHIFTS.map(s=>{const old=sl.find(r=>r.hospital===h.value&&r.shift===s)||{},n=sh.filter(r=>r.site===h.value&&r.shift===s).length,box=el(f,'fieldset');el(box,'legend',s+' shift: '+n+' students');return busFields(box,s,old)});
    el(f,'button','Save all buses');f.onsubmit=async e=>{e.preventDefault();const add=[];
     for(const r of rows){if(!r.bus.value)continue;if(!r.loc.value||!r.pu.value||!r.dp.value)return say('Complete the '+r.s+' row.');add.push({clinical_date:d.value,hospital:h.value,shift:r.s,bus:r.bus.value,location:r.loc.value,pickup:r.pu.value,depart:r.dp.value,return_time:r.rt.value||null,note:r.note.value})}
     if(!add.length)return say('Choose a bus for at least one shift.');const {error}=await db.from('slots').upsert(add);if(error)return say(error.message);say('Saved. The website is updated. Tap Send email when ready.');await load()}};
@@ -245,10 +244,24 @@ Object.assign(PAGES,{
   const h=el(box('⏰ Registration hours'),'div','','bar'),o=field(h,'Opens','opens','time',s.opens.slice(0,5)),cl=field(h,'Closes','closes','time',s.closes.slice(0,5));
   const show_=()=>{pt.textContent=t.value;pw.textContent=w.value;pg.textContent=g.value};f.oninput=show_;show_();el(f,'button','Save all changes','save');
   f.onsubmit=async e=>{e.preventDefault();const {error}=await db.from('settings').update({title:t.value,welcome:w.value,tagline:g.value,registration_on:r.checked,external_on:x.checked,opens:o.value,closes:cl.value}).eq('id',1);say(error?error.message:'Website updated.')}}});
+function busFields(box,s,old){const g=el(box,'div','','bar'),cell=t=>el(g,'label',t),t=v=>(v||'').slice(0,5),time=(label,name,v)=>s==='Morning'?pick(cell(label),name,TIMES,t(v)):field(g,label,name,'time',t(v));
+ return {s,bus:pick(cell('Type of bus'),'bus',['SRC bus','Pre-engineering bus','Civilian bus','Toyota Hiace','Ayalolo bus','TROTRO'],old.bus),loc:pick(cell('Waiting place'),'loc',['School entrance','Exit','Notice board','In front of Annan Hall'],old.location),
+ pu:time('Pick-up time','pu',old.pickup),dp:time('Departure time','dp',old.depart),rt:field(g,'Return from workplace','rt','time',t(old.return_time)),note:pick(cell('Note to students'),'note',NOTES,old.note)}}
+PAGES['Bus overview']=async()=>{const top=card('Buses and hospitals'),d=field(top,'Date','d','date',busDate),out=el($('view'),'div');
+ const load=async()=>{busDate=d.value;const [sh,sl]=await Promise.all([get(db.from('shifts').select().eq('clinical_date',d.value).limit(1000)),get(db.from('slots').select().eq('clinical_date',d.value))]);out.textContent='';
+  const names=[...new Set(sh.map(r=>r.site))].sort();if(!names.length)el(card(),'p','No students registered for this date.');
+  for(const h of names){const k=el(out,'div','','card');el(k,'h3',h+': '+sh.filter(r=>r.site===h).length+' students');const grid=el(k,'div','','boxes');
+   for(const s of SHIFTS){const n=sh.filter(r=>r.site===h&&r.shift===s).length,old=sl.find(r=>r.hospital===h&&r.shift===s),box=el(grid,'fieldset');el(box,'legend',s);el(box,'strong',n,'count');el(box,'div',n===1?'student':'students');
+    if(!n&&!old)continue;el(box,'p',old?'Bus: '+old.bus:'No bus yet');const f=el(box,'form');f.style.display='block';const r=busFields(f,s,old||{});el(f,'button','Save and send email','save');
+    f.onsubmit=async e=>{e.preventDefault();if(![r.bus,r.loc,r.pu,r.dp].every(x=>x.value))return say('Choose the bus, waiting place, pick-up and departure times.');
+     const row={clinical_date:d.value,hospital:h,shift:s,bus:r.bus.value,location:r.loc.value,pickup:r.pu.value,depart:r.dp.value,return_time:r.rt.value||null,note:r.note.value},{error}=await db.from('slots').upsert(row);if(error)return say(error.message);
+     say('Saved. Sending emails…');const m=await db.functions.invoke('send-reminders',{body:row});say('Bus saved. '+await why(m));await load()}}}};
+ d.onchange=load;await load()};
 let page='Overview',busDate=today;
 async function show(p){page=p;$('view').textContent='';$('title').textContent=p;document.querySelectorAll('nav button').forEach(b=>b.className=b.textContent===p?'on':'');await PAGES[p]()}
 el(document.querySelector('nav'),'button','Back to the site').onclick=()=>parent.closeAdmin();
-for(const p of [...Object.keys(PAGES),'Sign out'])el(document.querySelector('nav'),'button',p).onclick=async()=>{if(p!=='Sign out')return show(p);await db.auth.signOut();location.reload()};
+const MENU=Object.keys(PAGES).filter(n=>n!=='Bus overview');MENU.splice(MENU.indexOf('Buses')+1,0,'Bus overview');
+for(const p of [...MENU,'Sign out'])el(document.querySelector('nav'),'button',p).onclick=async()=>{if(p!=='Sign out')return show(p);await db.auth.signOut();location.reload()};
 async function enter(){const {data}=await db.auth.getSession();if(!data.session)return;if((await db.rpc('is_admin')).data!==true)return say('This account is not a committee admin.');$('login').hidden=true;$('app').hidden=false;show('Overview')}
 $('login').onsubmit=async e=>{e.preventDefault();const {error}=await db.auth.signInWithPassword(Object.fromEntries(new FormData(e.target)));if(error)return say(error.message);enter()};
 enter();
