@@ -149,7 +149,11 @@ table{width:100%;border-collapse:collapse}td,th{padding:.45rem;border-bottom:1px
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.8rem}.stats div{background:#fff;border-top:5px solid #138a52;border-radius:10px;padding:1rem}.stats strong{display:block;font-size:2rem}
 #msg{position:fixed;right:1rem;bottom:1rem;background:#102b30;color:#fff;padding:.7rem 1rem;border-radius:8px}#msg:empty{display:none}
 @media(max-width:700px){#app{display:block}nav{display:grid;grid-template-columns:1fr 1fr}nav b{grid-column:1/-1}main{padding:.7rem}}
-@media print{nav,form,.bar,.del,#msg,h2{display:none!important}#app{display:block}.card{box-shadow:none}}</style>
+@media print{nav,form,.bar,.del,#msg,h2{display:none!important}#app{display:block}.card{box-shadow:none}}fieldset{border:1px solid #bcd3ea;border-radius:10px;margin:0 0 .8rem}legend{font-weight:700;color:#0b4f9c}fieldset input,fieldset select{width:100%}
+.preview{background:linear-gradient(135deg,#0b4f9c,#138a52);color:#fff;text-align:center;border-radius:12px;padding:1rem}.card>label{margin-bottom:.7rem}textarea{min-height:5rem}
+.switch{display:flex;align-items:center;gap:.7rem}.switch input{appearance:none;width:3rem;height:1.6rem;border-radius:1rem;padding:0;background:#aab;cursor:pointer}.switch input:checked{background:#138a52}.switch input:before{content:"";display:block;width:1.2rem;height:1.2rem;margin:.1rem;border-radius:50%;background:#fff}.switch input:checked:before{margin-left:1.5rem}
+button.save{width:100%;padding:.9rem;background:#138a52}td button{margin-right:.3rem}
+</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"><\/script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script></head><body>
 <form id="login"><h2>Login as an admin</h2><input type="email" name="email" placeholder="Email" required><input type="password" name="password" placeholder="Password" required><button>Sign in</button><button type="button" onclick="parent.closeAdmin()">Back to the site</button></form>
@@ -192,7 +196,56 @@ const PAGES={
   form('Control the website',[['Committee name','title','text',s.title],['Welcome message','welcome','area',s.welcome],['Text under the name','tagline','text',s.tagline],['Shift registration','registration_on','text',String(s.registration_on),yn],['External clinicals form','external_on','text',String(s.external_on),yn],['Opens','opens','time',s.opens.slice(0,5)],['Closes','closes','time',s.closes.slice(0,5)]],'Save changes',f=>db.from('settings').update(f).eq('id',1))},
  async Admins(){form('Add an admin',[['Email','email','email'],['Password (10+ characters)','password','password']],'Add admin',f=>admins(f));
   const r=await admins({action:'list'});if(r.error)return say(r.error.message);table(card('Current admins'),['Email'],r.list.map(a=>[[a.email],a]),a=>admins({action:'remove',id:a.id}))}};
-let page='Overview';
+const SHIFTS=['Morning','Afternoon','Night'],pairs=a=>a.map(x=>[x,x]);
+const studentRows=list=>{const m={};list.forEach(r=>(m[r.student_id]??={n:r.name,d:[]}).d.push(r.clinical_date+' '+r.shift));return Object.entries(m).map(([id,v])=>[[id,v.n,new Set(v.d.map(x=>x.slice(0,10))).size,v.d.sort().join(', ')]])};
+function pick(p,name,opts,val){const w=el(p,'div'),s=el(w,'select'),i=el(w,'input');[['','Choose'],...pairs(opts),['other','Other (type it)']].forEach(([v,t])=>el(s,'option',t).value=v);i.name=name;i.value=val||'';
+ s.value=!val?'':opts.includes(val)?val:'other';i.hidden=s.value!=='other';s.onchange=()=>{i.hidden=s.value!=='other';i.value=s.value==='other'?'':s.value};return i}
+const TIMES=['04:00','04:30','05:00','05:30','06:00','06:30','07:00','08:00'],NOTES=['Come early.','Come in the appropriate nursing dress. Inappropriate dress: you will not board.','Bring your student ID card.','Come early and in the appropriate nursing dress, or you will not board.'];
+Object.assign(PAGES,{
+ async Overview(){const [sh,no,re]=await Promise.all([get(db.from('shifts').select().gte('clinical_date',today).limit(1000)),get(db.from('notices').select().gte('due',today)),get(db.from('reports').select().order('id',{ascending:false}).limit(20))]);
+  const s=el($('view'),'div','','stats');[['Unique students',new Set(sh.map(r=>r.student_id)).size],['Shifts',sh.length],['Active notices',no.length],['Recent reports',re.length]].forEach(([t,n])=>el(el(s,'div',t),'strong',n));
+  table(card('Students and their shifts'),['Index number','Name','Days','Dates and shifts'],studentRows(sh));
+  table(card('Active notices'),['Message','Due'],no.map(r=>[[r.message,r.due]]));table(card('Issue reports'),['Name','What happened'],re.map(r=>[[r.name,r.details]]))},
+ async 'Shift records'(){const c=card('Choose the dates to download'),bar=el(c,'div','','bar'),a=field(bar,'From','a','date',today),b=field(bar,'To','b','date',today),out=el($('view'),'div');
+  const draw=async()=>{const rows=await get(db.from('shifts').select().gte('clinical_date',a.value).lte('clinical_date',b.value).order('site').order('name').limit(1000));out.textContent='';
+   const head=['Hospital','Index number','Name','Class','Semester','Date'],data=s=>rows.filter(r=>r.shift===s).map(r=>[r.site,r.student_id,r.name,r.class,r.semester,r.clinical_date]),d=el(out,'div','','card');
+   el(d,'button','Download Excel').onclick=()=>{const w=XLSX.utils.book_new();SHIFTS.forEach(s=>XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([head,...data(s)]),s));XLSX.writeFile(w,'shifts-'+a.value+'-to-'+b.value+'.xlsx')};
+   el(d,'button','Download Word').onclick=()=>{const l=document.createElement('a');l.href=URL.createObjectURL(new Blob(['<meta charset="utf-8"><style>td,th{border:1px solid #000}</style>'+[...out.querySelectorAll('.sheet')].map(x=>x.innerHTML).join('')],{type:'application/msword'}));l.download='shifts-'+a.value+'.doc';l.click()};
+   el(d,'button','Print').onclick=()=>print();
+   SHIFTS.forEach(s=>{const k=el(out,'div','','card sheet');el(k,'h3',s+' shift');table(k,head,data(s).map(x=>[x]))})};a.onchange=b.onchange=draw;await draw()},
+ async Buses(){const c=card('1. Choose date, then hospital'),bar=el(c,'div','','bar'),d=field(bar,'Date','d','date',busDate),h=field(bar,'Hospital','h','text','',[['','Choose hospital']]),out=el($('view'),'div'),saved=el($('view'),'div');
+  let sh=[],sl=[];
+  const list=()=>{saved.textContent='';const k=el(saved,'div','','card');el(k,'h3','Saved buses for this date');
+   table(k,['Hospital','Shift','Bus','Waiting at','Pick-up','Leaves','Return','Email'],sl.map(r=>{const b=document.createElement('button');b.textContent='Send email';b.onclick=async()=>{if(!confirm('Email the students for '+r.hospital+' '+r.shift+'?'))return;b.disabled=true;const m=await db.functions.invoke('send-reminders',{body:r});b.disabled=false;say(m.error?'Emails were not sent.':'Sent: '+m.data.sent+', failed: '+m.data.failed)};
+    return [[r.hospital,r.shift,r.bus,r.location,r.pickup,r.depart,r.return_time,b],r]}),r=>db.from('slots').delete().match({clinical_date:r.clinical_date,shift:r.shift,hospital:r.hospital}))};
+  const editor=()=>{out.textContent='';if(!h.value)return;const k=el(out,'div','','card');el(k,'h3','2. Set the buses for '+h.value);const f=el(k,'form');f.style.display='block';
+   const rows=SHIFTS.map(s=>{const old=sl.find(r=>r.hospital===h.value&&r.shift===s)||{},n=sh.filter(r=>r.site===h.value&&r.shift===s).length,box=el(f,'fieldset');el(box,'legend',s+' shift: '+n+' students');const g=el(box,'div','','bar'),cell=t=>el(g,'label',t),t=v=>(v||'').slice(0,5);
+    const bus=pick(cell('Type of bus'),'bus',['SRC bus','Pre-engineering bus','Civilian bus','Toyota Hiace','Ayalolo bus','TROTRO'],old.bus),loc=pick(cell('Waiting place'),'loc',['School entrance','Exit','Notice board','In front of Annan Hall'],old.location);
+    let pu;if(s==='Morning')pu=pick(cell('Pick-up time'),'pu',TIMES,t(old.pickup));else pu=field(g,'Pick-up time','pu','time',t(old.pickup));
+    let dp;if(s==='Morning')dp=pick(cell('Departure time'),'dp',TIMES,t(old.depart));else dp=field(g,'Departure time','dp','time',t(old.depart));
+    const rt=field(g,'Return from workplace','rt','time',t(old.return_time)),note=pick(cell('Note to students'),'note',NOTES,old.note);
+    return {s,bus,loc,pu,dp,rt,note}});
+   el(f,'button','Save all buses');f.onsubmit=async e=>{e.preventDefault();const add=[];
+    for(const r of rows){if(!r.bus.value)continue;if(!r.loc.value||!r.pu.value||!r.dp.value)return say('Complete the '+r.s+' row.');add.push({clinical_date:d.value,hospital:h.value,shift:r.s,bus:r.bus.value,location:r.loc.value,pickup:r.pu.value,depart:r.dp.value,return_time:r.rt.value||null,note:r.note.value})}
+    if(!add.length)return say('Choose a bus for at least one shift.');const {error}=await db.from('slots').upsert(add);if(error)return say(error.message);say('Saved. The website is updated. Tap Send email when ready.');await load()}};
+  const load=async()=>{busDate=d.value;[sh,sl]=await Promise.all([get(db.from('shifts').select().eq('clinical_date',d.value).limit(1000)),get(db.from('slots').select().eq('clinical_date',d.value).order('hospital'))]);
+   const old=h.value;h.textContent='';el(h,'option','Choose hospital').value='';[...new Set(sh.map(r=>r.site))].sort().forEach(n=>el(h,'option',n+' ('+sh.filter(r=>r.site===n).length+' students'+(sl.some(r=>r.hospital===n)?', bus set)':', needs bus)')).value=n);h.value=old;if(h.selectedIndex<0)h.value='';editor();list()};
+  d.onchange=load;h.onchange=editor;await load()},
+ async 'External clinicals'(){const all=await get(db.from('external').select().order('name').limit(1000)),c=card('Filter'),bar=el(c,'div','','bar'),out=el($('view'),'div','','card');
+  const sel=[['Region','region'],['District','district'],['Hospital','hospital']].map(([t,k])=>[field(bar,t,k,'text','',[['','All']]),k]);
+  const draw=()=>{let list=all;for(const [s,k] of sel){const old=s.value;s.textContent='';el(s,'option','All').value='';[...new Set(list.map(r=>r[k]))].sort().forEach(v=>el(s,'option',v).value=v);s.value=old;if(s.selectedIndex<0)s.value='';if(s.value)list=list.filter(r=>r[k]===s.value)}
+   out.textContent='';const one=sel[2][0].value&&new Set(list.map(r=>r.region+r.district)).size===1,head=['Region','District','Hospital','Type','Name','Email','Phone'],data=list.map(r=>[r.region,r.district,r.hospital,r.type,r.name,r.email,r.phone]),ticks=[];
+   downloads(out,'external-clinicals',head,data);table(out,[...(one?['Leader']:[]),...head],list.map((r,i)=>{if(!one)return [data[i],r];const x=document.createElement('input');x.type='checkbox';ticks.push([x,r.id]);return [[x,...data[i]],r]}),del('external'));
+   if(one)el(out,'button','Email leader contacts').onclick=async()=>{const ids=ticks.filter(t=>t[0].checked).map(t=>t[1]);if(ids.length<1||ids.length>2)return say('Tick 1 or 2 leaders.');const m=await db.functions.invoke('send-reminders',{body:{type:'leaders',ids}});say(m.error?'Emails were not sent.':'Emails sent: '+m.data.sent)}};
+  sel.forEach(([s])=>s.onchange=draw);draw()},
+ async 'Website settings'(){const [s]=await get(db.from('settings').select());if(!s)return;const f=el($('view'),'form');f.style.display='block';
+  const box=t=>{const c=el(f,'div','','card');el(c,'h3',t);return c},prev=el(box('Live preview of the front page'),'div','','preview'),pt=el(prev,'h2'),pw=el(prev,'p'),pg=el(prev,'small');
+  const a=box('✏️ Front page words'),t=field(a,'Committee name','title','text',s.title),w=field(a,'Welcome message','welcome','area',s.welcome),g=field(a,'Line under the name','tagline','text',s.tagline);
+  const b=box('🔓 Open or close forms'),sw=(text,v)=>{const l=el(b,'label','','switch'),i=el(l,'input');i.type='checkbox';i.checked=v;el(l,'span',text);return i},r=sw('Shift registration is open',s.registration_on),x=sw('External clinicals form is open',s.external_on);
+  const h=el(box('⏰ Registration hours'),'div','','bar'),o=field(h,'Opens','opens','time',s.opens.slice(0,5)),cl=field(h,'Closes','closes','time',s.closes.slice(0,5));
+  const show_=()=>{pt.textContent=t.value;pw.textContent=w.value;pg.textContent=g.value};f.oninput=show_;show_();el(f,'button','Save all changes','save');
+  f.onsubmit=async e=>{e.preventDefault();const {error}=await db.from('settings').update({title:t.value,welcome:w.value,tagline:g.value,registration_on:r.checked,external_on:x.checked,opens:o.value,closes:cl.value}).eq('id',1);say(error?error.message:'Website updated.')}}});
+let page='Overview',busDate=today;
 async function show(p){page=p;$('view').textContent='';$('title').textContent=p;document.querySelectorAll('nav button').forEach(b=>b.className=b.textContent===p?'on':'');await PAGES[p]()}
 el(document.querySelector('nav'),'button','Back to the site').onclick=()=>parent.closeAdmin();
 for(const p of [...Object.keys(PAGES),'Sign out'])el(document.querySelector('nav'),'button',p).onclick=async()=>{if(p!=='Sign out')return show(p);await db.auth.signOut();location.reload()};
